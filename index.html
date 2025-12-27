@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Infinity Birthday Galaxy & Lucky Wheel</title>
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; touch-action: none; font-family: 'Segoe UI', Arial, sans-serif; }
+        #instruction {
+            position: absolute; top: 5%; width: 100%; text-align: center;
+            color: #00ffff; font-family: 'Arial', sans-serif; 
+            letter-spacing: 2px; font-size: 10px; opacity: 0.8; z-index: 10;
+            text-shadow: 0 0 10px #00ffff; transition: all 1s ease;
+        }
+        #nextToWheel {
+            position: absolute; bottom: 10%; left: 50%; transform: translateX(-50%);
+            padding: 12px 25px; background: transparent; border: 2px solid #00ffff;
+            color: #00ffff; border-radius: 25px; cursor: pointer; z-index: 20;
+            display: none; text-shadow: 0 0 5px #00ffff; box-shadow: 0 0 10px #00ffff;
+        }
+        :root { --neon-pink: #ff0055; --neon-blue: #00f2ff; --gold: #ffcc00; }
+        #screen2 {
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            height: 100vh; width: 100vw; background: radial-gradient(circle, #1a1a2e, #0a0a12);
+            color: white; position: absolute; top: 0; left: 0; z-index: 100;
+        }
+        .title { font-size: 1.5rem; font-weight: bold; text-transform: uppercase; letter-spacing: 3px; color: #fff; text-shadow: 0 0 15px var(--neon-pink); margin-bottom: 25px; text-align: center; }
+        .wheel-container { position: relative; padding: 15px; border-radius: 50%; background: #111; box-shadow: 0 0 40px rgba(0,0,0,0.8); }
+        .wheel-box { position: relative; width: 88vw; height: 88vw; max-width: 360px; max-height: 360px; }
+        .pointer { 
+            position: absolute; top: -15px; left: 50%; transform: translateX(-50%); 
+            width: 35px; height: 45px; z-index: 100; filter: drop-shadow(0 0 5px var(--neon-pink)); 
+            transition: transform 0.1s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+        }
+        #wheel { border: 8px solid #222; border-radius: 50%; width: 100%; height: 100%; display: block; box-shadow: inset 0 0 20px rgba(0,0,0,0.5); }
+        .controls { margin-top: 30px; }
+        #spinBtn { padding: 15px 50px; font-size: 1.3rem; font-weight: 800; color: #fff; background: linear-gradient(45deg, var(--neon-pink), var(--gold)); border: none; border-radius: 50px; cursor: pointer; box-shadow: 0 0 20px rgba(255, 0, 85, 0.4); transition: 0.2s; }
+        #spinBtn:disabled { filter: grayscale(1); opacity: 0.5; }
+        #result { margin-top: 20px; font-size: 1.2rem; font-weight: bold; color: var(--neon-blue); text-align: center; height: 1.5em; text-shadow: 0 0 10px rgba(0, 242, 255, 0.4); }
+        .confetti { position: absolute; z-index: 1000; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <audio id="bgMusic" loop preload="auto"><source src="https://files.catbox.moe/m2jybg.mp3" type="audio/mpeg"></audio>
+    <audio id="tickSound" preload="auto"><source src="https://www.soundjay.com/buttons/button-50.mp3" type="audio/mpeg"></audio>
+    <audio id="congratsSound" preload="auto"><source src="https://assets.mixkit.co/active_storage/sfx/2013/2013-preview.mp3" type="audio/mpeg"></audio>
+
+    <div id="instruction">VŨ TRỤ ĐANG CHUẨN BỊ MÓN QUÀ...</div>
+    <button id="nextToWheel" onclick="showWheelScreen()">NHẬN QUÀ SINH NHẬT ✨</button>
+
+    <div id="screen2">
+        <div class="title">🎡 VÒNG QUAY MAY MẮN 🎡</div>
+        <div class="wheel-container">
+            <div class="wheel-box">
+                <svg class="pointer" viewBox="0 0 40 50"><path d="M20 50 L40 10 Q20 0 0 10 Z" fill="#ffcc00" stroke="#fff" stroke-width="2"/></svg>
+                <canvas id="wheel" width="360" height="360"></canvas>
+            </div>
+        </div>
+        <div id="result">Bấm QUAY để thử vận may!</div>
+        <div class="controls"><button id="spinBtn" onclick="initSpin()">QUAY!</button></div>
+    </div>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+
+        let scene, camera, renderer, composer, lineMesh, headLight, stars, photoGroup;
+        let points = [], progress = 0, shootingStars = [], birthdayIcons = [];
+        let isDrawingFinished = false, isZoomed = false, touchStartX = 0;
+
+        const imageURLs = [
+            "https://i.ibb.co/fYyBMxjk/f7e3404c-fcb0-4653-be53-0c26d5dca024.jpg", "https://i.ibb.co/mFXLRP2V/9d239072-d64a-4050-a1a9-8c530e78b336.jpg",
+            "https://i.ibb.co/Y4TZ5WJK/6ac5719a-88c8-4cb4-a0c2-a75106c69e08.jpg", "https://i.ibb.co/TDy81zdq/cb6e49e3-b014-4680-830e-a03d7965c067.jpg",
+            "https://i.ibb.co/cKBRfgVK/40623cfd-100a-48d9-ab0e-ed19cfe167b8.jpg", "https://i.ibb.co/fYyBMxjk/f7e3404c-fcb0-4653-be53-0c26d5dca024.jpg",
+            "https://i.ibb.co/TDy81zdq/cb6e49e3-b014-4680-830e-a03d7965c067.jpg", "https://i.ibb.co/Y7d8nQPz/0a6eceec-979d-49fb-8880-5a9fc7460870.jpg",
+            "https://i.ibb.co/hxB3wjnx/602ce2db-54e1-42f2-a84e-ad8d62716495.jpg", "https://i.ibb.co/WNm3Z4qF/ea686239-4f36-43a9-803d-3a6350d39225.jpg",
+            "https://i.ibb.co/sdw4TncR/a9fa43de-3a3e-478b-8387-206c8754d260.jpg", "https://i.ibb.co/bgCh1F8H/3a983ba0-fb1c-41b4-b3c7-a67513102602.jpg",
+            "https://i.ibb.co/Y4TZ5WJK/6ac5719a-88c8-4cb4-a0c2-a75106c69e08.jpg", "https://i.ibb.co/bgCh1F8H/3a983ba0-fb1c-41b4-b3c7-a67513102602.jpg",
+            "https://i.ibb.co/TDy81zdq/cb6e49e3-b014-4680-830e-a03d7965c067.jpg", "https://i.ibb.co/WNm3Z4qF/ea686239-4f36-43a9-803d-3a6350d39225.jpg",
+            "https://i.ibb.co/fz4tJrm8/2fad8aa8-5dd2-41c7-b45a-98f1423838d2.jpg", "https://i.ibb.co/hxB3wjnx/602ce2db-54e1-42f2-a84e-ad8d62716495.jpg",
+            "https://i.ibb.co/bgCh1F8H/3a983ba0-fb1c-41b4-b3c7-a67513102602.jpg", "https://i.ibb.co/vvHxTfZ7/26aab1ed-b692-4f83-9601-0c37018a4fce.jpg"
+        ];
+
+        const getCameraZ = (zoomed) => {
+            const isMobile = window.innerWidth < window.innerHeight;
+            return zoomed ? (isMobile ? 65 : 45) : (isMobile ? 120 : 85);
+        };
+
+        const playMusic = () => {
+            document.getElementById('bgMusic').play().catch(() => {});
+            ['mousedown', 'touchstart', 'keydown'].forEach(e => document.removeEventListener(e, playMusic));
+        };
+        ['mousedown', 'touchstart', 'keydown'].forEach(e => document.addEventListener(e, playMusic));
+
+        init();
+
+        function init() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000);
+            camera.position.z = getCameraZ(false);
+            
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.CineonToneMapping; // Chỉnh lại ToneMapping cho ảnh chân thực
+            document.body.appendChild(renderer.domElement);
+
+            const renderPass = new RenderPass(scene, camera);
+            const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.4, 0.4, 0.85); // Giảm Bloom cường độ thấp hơn
+            composer = new EffectComposer(renderer);
+            composer.addPass(renderPass);
+            composer.addPass(bloomPass);
+
+            createStars();
+            headLight = new THREE.Mesh(new THREE.SphereGeometry(0.7, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+            scene.add(headLight);
+
+            new FontLoader().load('https://unpkg.com/three@0.160.0/examples/fonts/helvetiker_bold.typeface.json', (font) => {
+                const isMobile = window.innerWidth < window.innerHeight;
+                const shapes = font.generateShapes('Happy Birthday', isMobile ? 6 : 10);
+                shapes.forEach(shape => shape.getSpacedPoints(250).forEach(p => points.push(new THREE.Vector3(p.x, p.y, 0))));
+                const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
+                lineGeo.center();
+                lineMesh = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.9 }));
+                lineMesh.geometry.setDrawRange(0, 0);
+                scene.add(lineMesh);
+                animate();
+            });
+
+            // KHÔI PHỤC LOGIC VUỐT (SWIPE) VÀ CLICK
+            window.addEventListener('touchstart', e => touchStartX = e.touches[0].clientX, {passive: true});
+            window.addEventListener('touchend', e => {
+                const diff = e.changedTouches[0].clientX - touchStartX;
+                if (diff > 40) isZoomed = true; if (diff < -40) isZoomed = false;
+            }, {passive: true});
+            window.addEventListener('mousedown', e => touchStartX = e.clientX);
+            window.addEventListener('mouseup', e => {
+                const diff = e.clientX - touchStartX;
+                if (diff > 30) isZoomed = true; if (diff < -30) isZoomed = false;
+            });
+        }
+
+        function createStars() {
+            const starGeo = new THREE.BufferGeometry();
+            const posArray = new Float32Array(4000 * 3);
+            for(let i=0; i < posArray.length; i++) posArray[i] = (Math.random() - 0.5) * 1500;
+            starGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+            stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, transparent: true, opacity: 0.9 }));
+            scene.add(stars);
+        }
+
+        function createShootingStar() {
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(6);
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true }));
+            line.userData = {
+                vel: new THREE.Vector3((Math.random() > 0.5 ? -1 : 1) * (2 + Math.random() * 3), -(2 + Math.random() * 3), 0),
+                pos: new THREE.Vector3((Math.random() - 0.5) * 600, 200, (Math.random() - 0.5) * 200),
+                len: 15 + Math.random() * 25
+            };
+            scene.add(line);
+            shootingStars.push(line);
+        }
+
+        function createBirthdayIcon() {
+            const icons = ['🎂', '✨', '🎈', '🎁', '⭐'];
+            const icon = icons[Math.floor(Math.random() * icons.length)];
+            const canvas = document.createElement('canvas');
+            canvas.width = 64; canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            ctx.font = '50px serif'; ctx.fillText(icon, 5, 50);
+            const texture = new THREE.CanvasTexture(canvas);
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, opacity: 0.8 }));
+            const isMobile = window.innerWidth < window.innerHeight;
+            sprite.position.set((Math.random() - 0.5) * (isMobile ? 120 : 250), 120, (Math.random() - 0.5) * 100);
+            const scale = 1.5 + Math.random() * 2;
+            sprite.scale.set(scale, scale, 1);
+            sprite.userData = { speed: 0.3 + Math.random() * 0.6, rotSpeed: (Math.random() - 0.5) * 0.04 };
+            scene.add(sprite);
+            birthdayIcons.push(sprite);
+        }
+
+        function startPhotoGalaxy() {
+            photoGroup = new THREE.Group();
+            const texLoader = new THREE.TextureLoader();
+            const isMobile = window.innerWidth < window.innerHeight;
+            const radius = isMobile ? 45 : 72;
+            imageURLs.forEach((url, i) => {
+                texLoader.load(url, (texture) => {
+                    texture.colorSpace = THREE.SRGBColorSpace; // Giúp ảnh đúng màu hơn
+                    const aspect = texture.image.width / texture.image.height;
+                    const baseSize = isMobile ? 14 : 16;
+                    let planeW = aspect > 1 ? baseSize : baseSize * aspect;
+                    let planeH = aspect > 1 ? baseSize / aspect : baseSize;
+                    const plane = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, transparent: true, opacity: 0 }));
+                    const theta = (i / imageURLs.length) * Math.PI * 2;
+                    const yPos = ((i % 3) - 1) * (isMobile ? 22 : 28);
+                    plane.userData.targetPos = new THREE.Vector3(Math.cos(theta) * radius, yPos, Math.sin(theta) * radius);
+                    plane.userData.originalRotationY = -theta;
+                    plane.position.set(plane.userData.targetPos.x * 2, yPos, plane.userData.targetPos.z * 2);
+                    plane.rotation.y = -theta;
+                    photoGroup.add(plane);
+                });
+            });
+            scene.add(photoGroup);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (stars) stars.rotation.y += 0.0001;
+            camera.position.z = THREE.MathUtils.lerp(camera.position.z, getCameraZ(isZoomed), 0.06);
+
+            if (Math.random() < 0.05) createShootingStar();
+            for (let i = shootingStars.length - 1; i >= 0; i--) {
+                const s = shootingStars[i];
+                s.userData.pos.add(s.userData.vel);
+                const pos = s.geometry.attributes.position.array;
+                const v = s.userData.vel.clone().normalize().multiplyScalar(s.userData.len);
+                pos[0] = s.userData.pos.x; pos[1] = s.userData.pos.y; pos[2] = s.userData.pos.z;
+                pos[3] = s.userData.pos.x - v.x; pos[4] = s.userData.pos.y - v.y; pos[5] = s.userData.pos.z - v.z;
+                s.geometry.attributes.position.needsUpdate = true;
+                s.material.opacity -= 0.01;
+                if (s.material.opacity <= 0) { scene.remove(s); shootingStars.splice(i, 1); }
+            }
+
+            if (Math.random() < 0.2) createBirthdayIcon();
+            for (let i = birthdayIcons.length - 1; i >= 0; i--) {
+                const b = birthdayIcons[i];
+                b.position.y -= b.userData.speed;
+                b.material.rotation += b.userData.rotSpeed;
+                if (b.position.y < -120) { scene.remove(b); birthdayIcons.splice(i, 1); }
+            }
+
+            if (lineMesh && progress < points.length) {
+                progress += 6;
+                lineMesh.geometry.setDrawRange(0, Math.floor(progress));
+                const idx = Math.min(Math.floor(progress), lineMesh.geometry.attributes.position.count - 1);
+                headLight.position.set(lineMesh.geometry.attributes.position.getX(idx), lineMesh.geometry.attributes.position.getY(idx), 0);
+            } else if (lineMesh && !isDrawingFinished) {
+                isDrawingFinished = true; headLight.visible = false;
+                document.getElementById('instruction').style.opacity = "0";
+                setTimeout(() => {
+                    document.getElementById('instruction').innerHTML = "✨ VUỐT PHẢI ĐỂ PHÓNG TO ✨";
+                    document.getElementById('instruction').style.opacity = "1";
+                    document.getElementById('nextToWheel').style.display = "block";
+                }, 1000);
+                startPhotoGalaxy();
+            }
+
+            if (isDrawingFinished && photoGroup) {
+                photoGroup.rotation.y += isZoomed ? 0.0005 : 0.0015;
+                photoGroup.children.forEach(child => {
+                    child.position.lerp(child.userData.targetPos, 0.05);
+                    if (child.material.opacity < 1) child.material.opacity += 0.02;
+                    const worldPos = new THREE.Vector3();
+                    child.getWorldPosition(worldPos);
+                    const triggerZ = isZoomed ? (window.innerWidth < window.innerHeight ? 20 : 35) : 50;
+                    child.rotation.y = THREE.MathUtils.lerp(child.rotation.y, (isZoomed && worldPos.z > triggerZ) ? -photoGroup.rotation.y : child.userData.originalRotationY, 0.1);
+                });
+            }
+            composer.render();
+        }
+
+        window.showWheelScreen = function() {
+            document.getElementById('screen2').style.display = 'flex';
+            renderer.domElement.style.display = 'none';
+            document.getElementById('instruction').style.display = 'none';
+            document.getElementById('nextToWheel').style.display = 'none';
+            drawWheel(); 
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight); composer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+
+    <script>
+        // PHẦN VÒNG QUAY ĐÃ TỐI ƯU
+        const canvas = document.getElementById("wheel");
+        const ctx = canvas.getContext("2d");
+        const gifts = ["50K", "200K", "Mất Lượt", "Quà Bí Mật", "100K", "20k", "1🍠", "500K"];
+        const colors = ["#ff3d67", "#34495e", "#ff3d67", "#34495e", "#ff3d67", "#34495e", "#ff3d67", "#34495e"];
+        let startAngle = 0, isSpinning = false, lastTickIndex = -1;
+        const centerX = 180, centerY = 180, radius = 175, size = gifts.length, arc = (2 * Math.PI) / size;
+
+        function playTick() {
+            const s = document.getElementById("tickSound"); s.pause(); s.currentTime = 0; s.play().catch(() => {});
+            document.querySelector(".pointer").style.transform = "translateX(-50%) rotate(-20deg)";
+            setTimeout(() => document.querySelector(".pointer").style.transform = "translateX(-50%) rotate(0deg)", 50);
+        }
+
+        function drawWheel() {
+            ctx.clearRect(0, 0, 360, 360);
+            for (let i = 0; i < size; i++) {
+                const angle = startAngle + i * arc;
+                ctx.fillStyle = colors[i]; ctx.beginPath(); ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, angle, angle + arc); ctx.fill();
+                ctx.save(); ctx.fillStyle = "white"; ctx.font = "bold 16px Arial";
+                ctx.translate(centerX + Math.cos(angle + arc/2) * 115, centerY + Math.sin(angle + arc/2) * 115);
+                ctx.rotate(angle + arc/2 + Math.PI/2);
+                ctx.fillText(gifts[i], -ctx.measureText(gifts[i]).width / 2, 0); ctx.restore();
+            }
+            ctx.beginPath(); ctx.arc(centerX, centerY, 15, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+        }
+
+        function initSpin() { if (!isSpinning) spin(); }
+
+        function spin() {
+            isSpinning = true; document.getElementById("spinBtn").disabled = true;
+            document.getElementById("result").innerText = "🚀 Đang xem vận may...";
+            const targetGiftIndex = [0, 2, 5][Math.floor(Math.random() * 3)];
+            const stopAngleAtTarget = (2 * Math.PI) - (targetGiftIndex * arc) - (arc / 2) - (Math.PI / 2);
+            const backDist = arc * 1.5, extraSpins = 10 * 2 * Math.PI;
+            const totalToOvershoot = extraSpins + (stopAngleAtTarget + backDist - (startAngle % (2 * Math.PI)) + 4 * Math.PI) % (2 * Math.PI);
+            const startTime = performance.now(), phase1 = 7000, phase2 = 3000, initialAngle = startAngle;
+
+            function animateSpin(now) {
+                const elapsed = now - startTime;
+                if (elapsed < phase1) startAngle = initialAngle + totalToOvershoot * (1 - Math.pow(1 - elapsed/phase1, 4));
+                else if (elapsed < phase1 + 500) document.getElementById("result").innerText = "⏳ CHỜ ĐÃ...";
+                else if (elapsed < phase1 + phase2 + 500) {
+                    const p2 = Math.min((elapsed - phase1 - 500) / phase2, 1);
+                    startAngle = (initialAngle + totalToOvershoot) - (backDist * (p2 < 0.5 ? 2*p2*p2 : 1-Math.pow(-2*p2+2, 2)/2));
+                }
+                const currentIndex = Math.floor((size - (startAngle / (2 * Math.PI) * size) % size + size) % size);
+                if (currentIndex !== lastTickIndex) { playTick(); lastTickIndex = currentIndex; }
+                drawWheel();
+                if (elapsed < phase1 + phase2 + 500) requestAnimationFrame(animateSpin);
+                else {
+                    isSpinning = false; document.getElementById("spinBtn").disabled = false;
+                    const finalGift = gifts[targetGiftIndex];
+                    document.getElementById("result").innerHTML = `✨ 🎂 ${finalGift}${finalGift==="Mất Lượt"?"":"đ"} 🎉 ✨`;
+                    document.getElementById("congratsSound").play().catch(() => {});
+                    createConfetti();
+                }
+            }
+            requestAnimationFrame(animateSpin);
+        }
+
+        function createConfetti() {
+            for(let i=0; i<40; i++) {
+                const div = document.createElement('div'); div.className = 'confetti';
+                div.style.left = Math.random() * 100 + 'vw'; div.style.backgroundColor = `hsl(${Math.random() * 360}, 100%, 50%)`;
+                div.style.top = '-10px'; div.style.width = '10px'; div.style.height = '10px';
+                document.body.appendChild(div);
+                const dur = 3000 + Math.random() * 2000;
+                div.animate([{ transform: 'translateY(0) rotate(0)', opacity: 1 }, { transform: `translateY(100vh) rotate(${Math.random() * 720}deg)`, opacity: 0 }], dur);
+                setTimeout(() => div.remove(), dur);
+            }
+        }
+    </script>
+</body>
+</html>
